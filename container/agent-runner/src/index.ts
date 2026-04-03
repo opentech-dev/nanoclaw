@@ -19,6 +19,7 @@ import path from 'path';
 import { execFile } from 'child_process';
 import { query, HookCallback, PreCompactHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { fileURLToPath } from 'url';
+import { buildNanoClawHooks } from './hooks/index.js';
 
 interface ContainerInput {
   prompt: string;
@@ -391,6 +392,12 @@ async function runQuery(
     log(`Additional directories: ${extraDirs.join(', ')}`);
   }
 
+  const { hooks: sdkHooks, state: hookState } = buildNanoClawHooks({
+    prompt,
+    openaiApiKey: sdkEnv.OPENAI_API_KEY as string | undefined,
+    preCompactHook: createPreCompactHook(containerInput.assistantName),
+  });
+
   for await (const message of query({
     prompt: stream,
     options: {
@@ -426,9 +433,7 @@ async function runQuery(
           },
         },
       },
-      hooks: {
-        PreCompact: [{ hooks: [createPreCompactHook(containerInput.assistantName)] }],
-      },
+      hooks: sdkHooks,
     }
   })) {
     messageCount++;
@@ -463,6 +468,9 @@ async function runQuery(
 
   ipcPolling = false;
   log(`Query done. Messages: ${messageCount}, results: ${resultCount}, lastAssistantUuid: ${lastAssistantUuid || 'none'}, closedDuringQuery: ${closedDuringQuery}`);
+  if (hookState.plan) {
+    log(`Hook state: complexity=${hookState.complexity}, tools_tracked=${hookState.toolTrace.length}, eval_retries=${hookState.evaluatorRetries}`);
+  }
   return { newSessionId, lastAssistantUuid, closedDuringQuery };
 }
 
